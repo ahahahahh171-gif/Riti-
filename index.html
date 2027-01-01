@@ -36,7 +36,6 @@ const UN = 40, SN = 8;
 const TAU = Math.PI * 2;
 const LIGHT = [-0.45, 0.7, 0.55];
 
-const ease = x => x
 const ease = x => x < 0 ? 0 : x > 1 ? 1 : x * x * (3 - 2 * x);
 const mix = (a, b, t) => a + (b - a) * t;
 const R = [0, 0, 0];
