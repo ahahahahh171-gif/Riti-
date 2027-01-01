@@ -36,3 +36,180 @@ const TAU = Math.PI * 2;
 const LIGHT = [-0.45, 0.7, 0.55];
 
 const ease = x => x
+const ease = x => x < 0 ? 0 : x > 1 ? 1 : x * x * (3 - 2 * x);
+const mix = (a, b, t) => a + (b - a) * t;
+const R = [0, 0, 0];
+
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let W, H, cw, chh, cols, rows, dpr;
+
+function resize() {
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = canvas.clientWidth; H = canvas.clientHeight;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  cw = 6; chh = 10;
+  cols = Math.ceil(W / cw); rows = Math.ceil(H / chh);
+  ctx.font = `bold ${chh}px monospace`;
+  ctx.textBaseline = 'top';
+}
+addEventListener('resize', resize);
+resize();
+
+let cY, sY, cX, sX;
+function rot(x, y, z) {
+  const x1 = x * cY + z * sY;
+  const z1 = -x * sY + z * cY;
+  R[0] = x1;
+  R[1] = y * cX - z1 * sX;
+  R[2] = y * sX + z1 * cX;
+}
+
+function drawRose(bloom, time) {
+  const N = cols * rows;
+  const zb = new Float32Array(N).fill(-1e9);
+  const bb = new Float32Array(N);
+
+  const rotY = time * 0.35;
+  const tiltX = -0.25 + Math.sin(time * 0.5) * 0.08;
+  cY = Math.cos(rotY); sY = Math.sin(rotY);
+  cX = Math.cos(tiltX); sX = Math.sin(tiltX);
+
+  const size = Math.min(W, H * 0.75) * 0.36;
+  const CX = W / 2, CYs = H * 0.45;
+  const lL = Math.hypot(...LIGHT);
+
+  for (let layer = 0; layer < LAYERS; layer++) {
+    const n = 5 + layer * 2;
+    const open = ease(bloom - (LAYERS - 1 - layer) * 0.07);
+    const theta0 = mix(0.22, 1.2, open) + layer * 0.06;
+    const L = 1.0 - layer * 0.1;
+
+    for (let i = 0; i < n; i++) {
+      const phi0 = i / n * TAU + layer * 0.6;
+
+      for (let iu = 1; iu <= UN; iu++) {
+        const u = iu / UN;
+        const theta = theta0 + u * u * 0.6 * open;
+        const d = u * L;
+        const rad = d * Math.sin(theta);
+        const yb = d * Math.cos(theta) - 0.1 - layer * 0.04;
+
+        for (let is = -SN; is <= SN; is++) {
+          const s = is / SN;
+          const a = phi0 + s * 0.3 * (0.3 + u);
+
+          rot(rad * Math.cos(a), yb, rad * Math.sin(a));
+          const x1 = R[0], y2 = R[1], z2 = R[2];
+
+          const nx = Math.cos(a), ny = 0.5, nz = Math.sin(a);
+          const nl = Math.hypot(nx, ny, nz);
+          rot(nx / nl, ny / nl, nz / nl);
+          const diffuse = Math.max(0, (R[0] * LIGHT[0] + R[1] * LIGHT[1] + R[2] * LIGHT[2]) / lL);
+          const rim = 0.2 * (1 - Math.abs(R[2]));
+          const b = Math.min(1, Math.max(0, 0.1 + 0.78 * diffuse + rim));
+
+          const k = 2.6 / (2.6 - z2);
+          const px = CX + x1 * size * k;
+          const py = CYs - y2 * size * k;
+          const col = Math.floor(px / cw);
+          const row = Math.floor(py / chh);
+          if (col < 0 || row < 0 || col >= cols || row >= rows) continue;
+
+          const idx = row * cols + col;
+          if (z2 > zb[idx]) { zb[idx] = z2; bb[idx] = b; }
+        }
+      }
+    }
+  }
+
+  const out = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const idx = r * cols + c;
+      if (zb[idx] > -1e8) {
+        out.push({ x: c * cw, y: r * chh, b: bb[idx], ch: WORD[(c + r * 2) % WORD.length] });
+      }
+    }
+  }
+  return out;
+}
+
+function drawCell(o, alpha = 1) {
+  const b = o.b;
+  const r = Math.round(90 + 165 * b);
+  const g = Math.round(10 + 90 * b * b);
+  const bl = Math.round(30 + 110 * b * b);
+  ctx.fillStyle = `rgba(${r},${g},${bl},${alpha})`;
+  ctx.fillText(o.ch, o.x, o.y);
+}
+
+const start = performance.now();
+let last = start;
+let cells = [];
+let parts = [];
+let spawned = false;
+const dust = Array.from({ length: 40 }, () => ({
+  x: Math.random(), y: Math.random(), s: Math.random() * 0.6 + 0.2, r: Math.random() * 1.5 + 0.5
+}));
+
+function spawnParticles() {
+  parts = cells.filter(() => Math.random() < 0.85).map(o => {
+    const dx = o.x - W / 2, dy = o.y - H * 0.45;
+    const k = 0.5 + Math.random();
+    return {
+      x: o.x, y: o.y, b: o.b, ch: o.ch,
+      vx: dx * 0.45 * k + (Math.random() - 0.5) * 40,
+      vy: dy * 0.45 * k - Math.random() * 30
+    };
+  });
+}
+
+function frame(now) {
+  const time = (now - start) / 1000;
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  const t = time % CYCLE;
+
+  ctx.fillStyle = '#0b0708';
+  ctx.fillRect(0, 0, W, H);
+
+  const g = ctx.createRadialGradient(W / 2, H * 0.45, 10, W / 2, H * 0.45, Math.max(W, H) * 0.45);
+  g.addColorStop(0, 'rgba(140,20,40,0.35)');
+  g.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.fillStyle = 'rgba(200,60,80,0.35)';
+  for (const d of dust) {
+    d.y = (d.y - d.s * dt * 0.02 + 1) % 1;
+    ctx.beginPath();
+    ctx.arc(d.x * W, d.y * H, d.r, 0, TAU);
+    ctx.fill();
+  }
+
+  if (t < DISSOLVE_AT) {
+    spawned = false;
+    const bloom = ease(t / BLOOM_END);
+    cells = drawRose(bloom, time);
+    for (const o of cells) drawCell(o);
+  } else {
+    if (!spawned) { spawnParticles(); spawned = true; }
+    const age = t - DISSOLVE_AT;
+    const alpha = Math.max(0, 1 - age / FADE);
+    for (const p of parts) {
+      p.vy += 10 * dt;
+      p.vx *= 0.98;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      drawCell(p, alpha);
+    }
+  }
+
+  requestAnimationFrame(frame);
+}
+
+</script>
+</body>
+</html>
