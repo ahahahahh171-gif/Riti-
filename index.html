@@ -15,7 +15,7 @@
   }
 </style>
   <script>window.onerror=(m,s,l)=>{document.getElementById('title').textContent='ошибка: '+m+' строка '+l}</script>
-</head>
+<script>setTimeout(()=>{const c=document.getElementById('c');document.getElementById('title').textContent='canvas '+c.width+'x'+c.height},1500)</script></head>
 <body>
 <div id="title">любимая риточка</div>
 <canvas id="c"></canvas>
